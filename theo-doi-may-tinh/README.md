@@ -52,20 +52,36 @@ Chọn 1 máy luôn bật trong công ty (có thể là máy kế toán hoặc m
 
 Để máy chủ tự chạy khi bật máy, đặt một shortcut của `start_server.bat` vào thư mục `shell:startup`.
 
-## Bước 2 – Đóng gói agent thành file .exe (làm 1 lần)
+## Bước 2 – Tạo bộ cài đặt (làm 1 lần, trên một máy Windows có Python)
 
-Làm trên một máy Windows có Python:
+**a) Đóng gói agent thành file .exe**
 
-1. Mở `agent/config.json`, sửa `server_url` thành IP máy chủ (vd `http://192.168.1.10:8765`) và sửa `token` cho giống `agent_token` ở máy chủ.
-2. Bấm đúp `agent/build.bat`.
-3. Thư mục `agent/dist/` sẽ có 4 tệp: `NamVietTheoDoi.exe`, `config.json`, `install.bat`, `uninstall.bat`.
+1. Bấm đúp `agent/build.bat`. Máy sẽ tự cài PyInstaller và tạo `agent/dist/NamVietTheoDoi.exe`.
+
+**b) Tạo bộ cài `Setup.exe` (khuyến dùng)**
+
+2. Cài [Inno Setup 6](https://jrsoftware.org/isdl.php) — công cụ tạo bộ cài miễn phí (bấm Next vài lần là xong).
+3. Bấm đúp `agent/installer/build_installer.bat`.
+4. Bộ cài nằm ở `agent/installer/Output/CaiDat_TheoDoiMayTinh.exe`. Đây là **một file duy nhất** để mang đi cài.
 
 ## Bước 3 – Cài lên máy nhân viên
 
-1. Chép 4 tệp trong `dist/` vào USB hoặc thư mục chia sẻ.
-2. Đăng nhập vào tài khoản Windows của nhân viên, rồi bấm đúp `install.bat`.
-3. Phần mềm được chép vào `%LOCALAPPDATA%\NamVietTheoDoi` và tự chạy mỗi lần nhân viên đăng nhập.
-4. Nếu muốn gỡ: chạy `uninstall.bat`.
+Chép `CaiDat_TheoDoiMayTinh.exe` vào USB hoặc thư mục chia sẻ, rồi trên máy nhân viên **bấm đúp** để cài (bấm "Yes" khi Windows hỏi quyền quản trị). Bộ cài sẽ:
+
+1. Hiện **trang thông báo giám sát** — người cài đọc và bấm "Tiếp theo" để xác nhận.
+2. Cho nhập **địa chỉ máy chủ** và **mã bí mật** (đã điền sẵn mẫu, sửa cho đúng).
+3. Cài phần mềm vào `Program Files`, tự tạo `config.json`, và đặt tự chạy mỗi khi có người đăng nhập Windows.
+4. Khởi động phần mềm ngay.
+
+**Gỡ cài đặt:** vào *Settings → Apps* (hoặc *Control Panel → Programs*), tìm "Nam Việt - Theo dõi máy tính", bấm *Uninstall*.
+
+**Cài hàng loạt / cài im lặng** (dành cho IT, không hiện cửa sổ nào):
+
+```
+CaiDat_TheoDoiMayTinh.exe /VERYSILENT /SERVER=http://192.168.1.10:8765 /TOKEN=ma-bi-mat-cua-ban
+```
+
+> **Cách cũ không cần Inno Setup:** `build.bat` vẫn chép kèm `install.bat` và `uninstall.bat` vào `dist/`. Chép cả thư mục `dist/` sang máy nhân viên rồi bấm đúp `install.bat` để cài, `uninstall.bat` để gỡ. Cách này cài cho *một tài khoản Windows* đang đăng nhập, không hiện trong danh sách Apps.
 
 Khi mất mạng, dữ liệu được lưu tạm trên máy nhân viên và tự gửi lại khi có mạng.
 

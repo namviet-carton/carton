@@ -4,3 +4,4 @@ agent/build/
 agent/dist/
 *.spec
 screenshots/
+agent/installer/Output/

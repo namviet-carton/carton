@@ -1,0 +1,18 @@
+﻿THÔNG BÁO GIÁM SÁT MÁY TÍNH – VUI LÒNG ĐỌC KỸ
+
+Máy tính này thuộc công ty. Sau khi cài, phần mềm sẽ:
+
+  • Ghi nhận thời gian sử dụng các ứng dụng (Zalo, Excel, trình duyệt...) và tên
+    trang web, cùng thời gian máy không hoạt động.
+  • Cho phép quản lý chụp màn hình (toàn màn hình hoặc cửa sổ Zalo) KHI CÓ YÊU CẦU.
+    Mỗi lần bị chụp, nhân viên sẽ nhận thông báo ngay trên máy (và email nếu công ty
+    bật tính năng này).
+
+Phần mềm KHÔNG ghi phím gõ, KHÔNG đọc mật khẩu.
+
+LƯU Ý: Ảnh chụp cửa sổ Zalo có thể chứa tin nhắn riêng tư. Theo Nghị định
+13/2023/NĐ-CP và Bộ luật Hình sự, công ty phải thông báo và có sự đồng ý của
+nhân viên trước khi giám sát. Chỉ cài trên máy của công ty, cho người đã được
+thông báo.
+
+Bấm "Tiếp theo" nghĩa là người cài xác nhận đã đọc và đồng ý nội dung trên.
