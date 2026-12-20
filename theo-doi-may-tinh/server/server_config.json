@@ -1,0 +1,11 @@
+{
+  "host": "0.0.0.0",
+  "port": 8765,
+  "agent_token": "doi-ma-bi-mat-nay",
+  "admin_user": "admin",
+  "admin_password": "doi-mat-khau-nay",
+  "db_file": "theodoi.db",
+  "keep_days": 90,
+  "flag_domains": ["facebook.com", "youtube.com", "tiktok.com", "shopee.vn", "lazada.vn", "netflix.com", "instagram.com"],
+  "flag_apps": []
+}

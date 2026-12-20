@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theo dõi máy tính – Nam Việt</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2433; --mute:#6b7385; --line:#e3e6ec;
+          --accent:#2f6fde; --zalo:#00a2b8; --warn:#d64545; --idle:#b8bdc8; --ok:#2e9e5b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; gap:12px; align-items:center; padding:14px 20px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 auto 0 0; }
+  input, button, select { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button { cursor:pointer; }
+  main { padding:18px 20px; max-width:1300px; margin:auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-weight:600; color:var(--mute); font-size:12.5px; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  tr.row { cursor:pointer; } tr.row:hover { background:#f0f4fc; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--idle); }
+  .dot.on { background:var(--ok); }
+  .warn { color:var(--warn); font-weight:600; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
+  h2 { font-size:15px; margin:0 0 10px; }
+  .bar { display:grid; grid-template-columns:minmax(120px,38%) 1fr 70px; gap:8px; align-items:center; padding:3px 0; }
+  .bar .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bar .track { height:10px; background:#eef0f4; border-radius:5px; overflow:hidden; }
+  .bar .fill { height:100%; background:var(--accent); }
+  .bar .fill.flag { background:var(--warn); } .bar .fill.zalo { background:var(--zalo); }
+  .bar .val { text-align:right; color:var(--mute); font-variant-numeric:tabular-nums; }
+  .strip { display:flex; height:22px; border-radius:5px; overflow:hidden; background:#eef0f4; margin:6px 0 4px; }
+  .strip div { height:100%; }
+  .legend span { margin-right:14px; color:var(--mute); font-size:12.5px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  .muted { color:var(--mute); }
+  .tl { max-height:480px; overflow:auto; }
+  .tl td { font-size:13px; }
+  .tag { font-size:11.5px; padding:1px 6px; border-radius:4px; background:#eef0f4; color:var(--mute); }
+  .tag.zalo { background:#e3eeff; color:var(--zalo); } .tag.flag { background:#fde8e8; color:var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Theo dõi hoạt động máy tính</h1>
+  <label>Ngày <input type="date" id="day"></label>
+  <button id="reload">Tải lại</button>
+</header>
+<main>
+  <div class="card">
+    <h2>Tổng hợp theo máy</h2>
+    <table>
+      <thead><tr>
+        <th>Máy / Người dùng</th><th>Bật lúc</th><th>Cuối lúc</th>
+        <th class="num">Hoạt động</th><th class="num">Zalo</th><th class="num">Web giải trí</th><th class="num">Rảnh</th>
+      </tr></thead>
+      <tbody id="people"><tr><td colspan="7" class="muted">Đang tải…</td></tr></tbody>
+    </table>
+    <p class="muted" style="margin:8px 0 0">Bấm vào một dòng để xem chi tiết. Chấm xanh = máy đã gửi dữ liệu trong 5 phút gần nhất.</p>
+  </div>
+  <div id="detail"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hm = s => { s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60);
+  return h ? `${h}g ${String(m).padStart(2,"0")}p` : m ? `${m}p` : `${s}s`; };
+const tm = iso => iso ? iso.slice(11,16) : "";
+const online = t => t && (Date.now() - new Date(t).getTime()) < 5*60*1000;
+let selected = null;
+
+$("#day").value = new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+
+async function load() {
+  const day = $("#day").value;
+  const r = await fetch(`/api/summary?day=${day}`);
+  const data = await r.json();
+  const tb = $("#people");
+  if (!data.people.length) { tb.innerHTML = `<tr><td colspan="7" class="muted">Chưa có dữ liệu ngày này.</td></tr>`; $("#detail").innerHTML=""; return; }
+  tb.innerHTML = data.people.map(p => `
+    <tr class="row" data-c="${esc(p.computer)}">
+      <td><span class="dot ${online(p.last_seen) ? "on" : ""}"></span><b>${esc(p.computer)}</b> <span class="muted">${esc(p.user)}</span></td>
+      <td>${tm(p.first)}</td><td>${tm(p.last)}</td>
+      <td class="num">${hm(p.active)}</td>
+      <td class="num">${hm(p.zalo)}</td>
+      <td class="num ${p.flagged > 1800 ? "warn" : ""}">${hm(p.flagged)}</td>
+      <td class="num">${hm(p.idle)}</td>
+    </tr>`).join("");
+  tb.querySelectorAll("tr.row").forEach(tr => tr.onclick = () => { selected = tr.dataset.c; detail(); });
+  if (selected) detail();
+}
+
+function bars(items, total, cls) {
+  if (!items.length) return `<p class="muted">Không có.</p>`;
+  const max = items[0][1] || 1;
+  return items.map(([name, s, flag]) => `
+    <div class="bar"><div class="name" title="${esc(name)}">${esc(name)}</div>
+      <div class="track"><div class="fill ${flag ? "flag" : cls(name)}" style="width:${(s/max*100).toFixed(1)}%"></div></div>
+      <div class="val">${hm(s)}</div></div>`).join("");
+}
+
+async function detail() {
+  const day = $("#day").value;
+  const r = await fetch(`/api/summary?day=${day}&computer=${encodeURIComponent(selected)}`);
+  const p = (await r.json()).people[0];
+  if (!p) { $("#detail").innerHTML = ""; return; }
+  // dai thoi gian trong ngay
+  const t0 = new Date(p.first).getTime(), t1 = new Date(p.last).getTime(), span = Math.max(1, t1 - t0);
+  const col = { zalo:"var(--zalo)", web:"var(--accent)", app:"#7c8db5", idle:"var(--idle)" };
+  const strip = p.timeline.map(e => `<div title="${tm(e.start)} ${esc(e.app)} ${esc(e.domain)}" style="width:${(e.seconds*1000/span*100).toFixed(3)}%;background:${e.flag ? "var(--warn)" : col[e.cat]}"></div>`).join("");
+  const rows = p.timeline.slice().reverse().filter(e => e.seconds >= 10).slice(0, 400).map(e => `
+    <tr><td>${tm(e.start)}–${tm(e.end)}</td><td class="num">${hm(e.seconds)}</td>
+    <td>${e.idle ? '<span class="tag">rảnh</span>' : e.cat === "zalo" ? '<span class="tag zalo">Zalo</span>' : e.flag ? '<span class="tag flag">giải trí</span>' : esc(e.app)}</td>
+    <td>${esc(e.domain)}</td><td class="muted">${esc(e.title)}</td></tr>`).join("");
+  $("#detail").innerHTML = `
+    <div class="card">
+      <h2>${esc(p.computer)} — ${esc(p.user)}</h2>
+      <div class="strip">${strip}</div>
+      <div class="muted" style="display:flex;justify-content:space-between"><span>${tm(p.first)}</span><span>${tm(p.last)}</span></div>
+      <div class="legend" style="margin-top:6px">
+        <span><i style="background:var(--zalo)"></i>Zalo</span><span><i style="background:var(--accent)"></i>Web</span>
+        <span><i style="background:#7c8db5"></i>Ứng dụng</span><span><i style="background:var(--warn)"></i>Giải trí</span>
+        <span><i style="background:var(--idle)"></i>Rảnh</span></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h2>Ứng dụng</h2>${bars(p.apps, p.active, n => n.toLowerCase().startsWith("zalo") ? "zalo" : "")}</div>
+      <div class="card"><h2>Trang web</h2>${bars(p.domains, p.active, () => "")}
+        ${p.domains.length ? "" : '<p class="muted">Cần cài gói <code>uiautomation</code> trên máy nhân viên để đọc được tên trang web.</p>'}</div>
+    </div>
+    <div class="card"><h2>Chi tiết theo thời gian (≥ 10 giây, mới nhất trước)</h2>
+      <div class="tl"><table><thead><tr><th>Giờ</th><th class="num">Thời lượng</th><th>Ứng dụng</th><th>Trang web</th><th>Tiêu đề cửa sổ</th></tr></thead>
+      <tbody>${rows}</tbody></table></div></div>`;
+}
+
+$("#reload").onclick = load;
+$("#day").onchange = () => { selected = null; $("#detail").innerHTML = ""; load(); };
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>

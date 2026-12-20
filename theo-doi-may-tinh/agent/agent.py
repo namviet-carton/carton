@@ -1,0 +1,303 @@
+"""
+Agent theo doi hoat dong may tinh - chay tren Windows cua nhan vien.
+
+Ghi lai (moi vai giay):
+  - Ung dung dang dung o cua so phia truoc (vd: Zalo.exe, chrome.exe, EXCEL.EXE)
+  - Tieu de cua so
+  - Trang web dang xem (ten mien) neu la trinh duyet
+  - Thoi gian ranh (khong cham chuot / ban phim)
+
+KHONG ghi: noi dung tin nhan Zalo, phim go, mat khau, anh chup man hinh.
+
+Chi dung thu vien chuan cua Python (ctypes) -> dong goi .exe de dang.
+Tuy chon: cai them goi `uiautomation` de doc duoc dia chi URL day du tu trinh duyet.
+"""
+import ctypes
+import ctypes.wintypes as wt
+import getpass
+import json
+import os
+import socket
+import sys
+import threading
+import time
+import urllib.request
+from datetime import datetime
+from urllib.parse import urlparse
+
+APP_NAME = "NamVietTheoDoi"
+
+# ---------------------------------------------------------------- cau hinh
+def base_dir():
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+DEFAULT_CONFIG = {
+    "server_url": "http://192.168.1.10:8765",
+    "token": "doi-ma-nay",
+    "sample_seconds": 5,
+    "send_seconds": 60,
+    "idle_seconds": 300,
+    "read_browser_url": True,
+    "show_notice": True,
+}
+
+
+def load_config():
+    path = os.path.join(base_dir(), "config.json")
+    cfg = dict(DEFAULT_CONFIG)
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            cfg.update(json.load(f))
+    return cfg
+
+
+def data_dir():
+    d = os.path.join(os.environ.get("LOCALAPPDATA", base_dir()), APP_NAME)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+# ---------------------------------------------------------------- Windows API
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+
+
+def idle_seconds():
+    lii = LASTINPUTINFO()
+    lii.cbSize = ctypes.sizeof(LASTINPUTINFO)
+    if not user32.GetLastInputInfo(ctypes.byref(lii)):
+        return 0
+    now = kernel32.GetTickCount() & 0xFFFFFFFF
+    return ((now - lii.dwTime) & 0xFFFFFFFF) / 1000.0
+
+
+def foreground_window():
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return None, "", ""
+    length = user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(length + 1)
+    user32.GetWindowTextW(hwnd, buf, length + 1)
+    title = buf.value
+
+    pid = wt.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    exe = ""
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if h:
+        try:
+            size = wt.DWORD(1024)
+            pbuf = ctypes.create_unicode_buffer(1024)
+            if kernel32.QueryFullProcessImageNameW(h, 0, pbuf, ctypes.byref(size)):
+                exe = os.path.basename(pbuf.value)
+        finally:
+            kernel32.CloseHandle(h)
+    return hwnd, exe, title
+
+
+# ---------------------------------------------------------------- trinh duyet
+BROWSERS = {
+    "chrome.exe": " - Google Chrome",
+    "msedge.exe": " - Microsoft\u200b Edge",
+    "firefox.exe": " — Mozilla Firefox",
+    "browser.exe": " - Cốc Cốc",  # Coc Coc
+    "opera.exe": " - Opera",
+    "brave.exe": " - Brave",
+}
+
+try:
+    import uiautomation as uia  # type: ignore
+except Exception:  # goi tuy chon
+    uia = None
+
+
+def read_url_from_browser(hwnd):
+    """Doc o dia chi cua trinh duyet bang UI Automation (neu co cai uiautomation)."""
+    if uia is None:
+        return ""
+    try:
+        with uia.UIAutomationInitializerInThread():
+            win = uia.ControlFromHandle(hwnd)
+            edit = win.EditControl(searchDepth=14)
+            if edit.Exists(0, 0):
+                val = edit.GetValuePattern().Value or ""
+                return val.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def to_domain(url):
+    if not url:
+        return ""
+    if "://" not in url:
+        url = "http://" + url
+    try:
+        host = urlparse(url).hostname or ""
+    except Exception:
+        return ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def clean_browser_title(exe, title):
+    suffix = BROWSERS.get(exe.lower(), "")
+    for s in (suffix, suffix.replace("\u200b", ""), " - Microsoft Edge"):
+        if s and title.endswith(s):
+            return title[: -len(s)]
+    return title
+
+
+# ---------------------------------------------------------------- thu thap
+class Collector:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.lock = threading.Lock()
+        self.current = None  # dict cua hoat dong dang dien ra
+        self.pending = []
+        self.queue_file = os.path.join(data_dir(), "queue.json")
+        self._load_queue()
+
+    def _load_queue(self):
+        try:
+            with open(self.queue_file, "r", encoding="utf-8") as f:
+                self.pending = json.load(f)
+        except Exception:
+            self.pending = []
+
+    def _save_queue(self):
+        tmp = self.queue_file + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.pending[-20000:], f, ensure_ascii=False)
+        os.replace(tmp, self.queue_file)
+
+    def sample(self):
+        now = time.time()
+        idle = idle_seconds() >= self.cfg["idle_seconds"]
+        if idle:
+            key = ("(rảnh)", "", "")
+            app, title, domain = key
+        else:
+            hwnd, app, title = foreground_window()
+            domain = ""
+            if app.lower() in BROWSERS:
+                url = read_url_from_browser(hwnd) if self.cfg.get("read_browser_url") else ""
+                domain = to_domain(url)
+                title = clean_browser_title(app, title)
+            key = (app, title, domain)
+
+        with self.lock:
+            cur = self.current
+            if cur and (cur["app"], cur["title"], cur["domain"]) == key and now - cur["_last"] < self.cfg["sample_seconds"] * 3:
+                cur["_last"] = now
+                return
+            self._close_current(now)
+            self.current = {
+                "app": app, "title": title[:300], "domain": domain,
+                "idle": idle, "start": now, "_last": now,
+            }
+
+    def _close_current(self, now):
+        cur = self.current
+        if not cur:
+            return
+        end = min(now, cur["_last"] + self.cfg["sample_seconds"])
+        secs = round(end - cur["start"])
+        if secs > 0:
+            self.pending.append({
+                "app": cur["app"], "title": cur["title"], "domain": cur["domain"],
+                "idle": cur["idle"],
+                "start": datetime.fromtimestamp(cur["start"]).isoformat(timespec="seconds"),
+                "end": datetime.fromtimestamp(end).isoformat(timespec="seconds"),
+                "seconds": secs,
+            })
+        self.current = None
+
+    def flush(self):
+        """Chot hoat dong dang mo va gui len may chu. Loi mang -> luu lai gui sau."""
+        with self.lock:
+            now = time.time()
+            if self.current:
+                cur = dict(self.current)
+                self._close_current(now)
+                # mo lai hoat dong vua chot de tiep tuc dem
+                cur["start"] = cur["_last"] = now
+                self.current = cur
+            batch = self.pending[:2000]
+            self._save_queue()
+        if not batch:
+            return
+        body = json.dumps({
+            "computer": socket.gethostname(),
+            "user": getpass.getuser(),
+            "records": batch,
+        }, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            self.cfg["server_url"].rstrip("/") + "/api/records",
+            data=body, method="POST",
+            headers={"Content-Type": "application/json", "X-Token": self.cfg["token"]},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                if r.status == 200:
+                    with self.lock:
+                        self.pending = self.pending[len(batch):]
+                        self._save_queue()
+        except Exception as e:
+            log(f"Gui that bai, se thu lai: {e}")
+
+
+def log(msg):
+    try:
+        with open(os.path.join(data_dir(), "agent.log"), "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
+    except Exception:
+        pass
+
+
+def show_notice():
+    text = ("Máy tính này thuộc công ty và đang chạy phần mềm ghi nhận thời gian sử dụng "
+            "ứng dụng (Zalo, Excel...) và trang web, theo quy định nội bộ của công ty.\n\n"
+            "Phần mềm KHÔNG đọc nội dung tin nhắn, KHÔNG ghi phím gõ, KHÔNG chụp màn hình.\n"
+            "Mọi thắc mắc xin liên hệ phòng Hành chính.")
+    threading.Thread(
+        target=lambda: user32.MessageBoxW(0, text, "Thông báo giám sát máy tính", 0x40 | 0x40000),
+        daemon=True,
+    ).start()
+
+
+def single_instance():
+    kernel32.CreateMutexW(None, False, "Global\\" + APP_NAME)
+    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def main():
+    if not single_instance():
+        return
+    cfg = load_config()
+    if cfg.get("show_notice", True):
+        show_notice()
+    log("Khoi dong agent")
+    col = Collector(cfg)
+    last_send = time.time()
+    while True:
+        try:
+            col.sample()
+            if time.time() - last_send >= cfg["send_seconds"]:
+                last_send = time.time()
+                col.flush()
+        except Exception as e:
+            log(f"Loi: {e}")
+        time.sleep(cfg["sample_seconds"])
+
+
+if __name__ == "__main__":
+    main()

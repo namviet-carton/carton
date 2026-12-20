@@ -1,0 +1,9 @@
+{
+  "server_url": "http://192.168.1.10:8765",
+  "token": "doi-ma-bi-mat-nay",
+  "sample_seconds": 5,
+  "send_seconds": 60,
+  "idle_seconds": 300,
+  "read_browser_url": true,
+  "show_notice": true
+}

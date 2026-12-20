@@ -1,0 +1,5 @@
+theodoi.db
+__pycache__/
+agent/build/
+agent/dist/
+*.spec
