@@ -5,5 +5,5 @@
   "send_seconds": 60,
   "idle_seconds": 300,
   "read_browser_url": true,
-  "show_notice": true
+  "poll_seconds": 10
 }

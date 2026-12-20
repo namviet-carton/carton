@@ -41,6 +41,15 @@
   .tl td { font-size:13px; }
   .tag { font-size:11.5px; padding:1px 6px; border-radius:4px; background:#eef0f4; color:var(--mute); }
   .tag.zalo { background:#e3eeff; color:var(--zalo); } .tag.flag { background:#fde8e8; color:var(--warn); }
+  .shots { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; margin-top:12px; }
+  .shot { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#fafbfc; font-size:12.5px; }
+  .shot img { display:block; width:100%; height:140px; object-fit:cover; object-position:top; cursor:zoom-in; background:#eee; }
+  .shot .cap { padding:6px 8px; }
+  .shot .box { height:140px; display:flex; align-items:center; justify-content:center; padding:10px; text-align:center; color:var(--mute); }
+  .shot .box.err { color:var(--warn); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  #viewer { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:9; cursor:zoom-out; }
+  #viewer img { max-width:96vw; max-height:94vh; box-shadow:0 0 30px #000; }
 </style>
 </head>
 <body>
@@ -63,6 +72,7 @@
   </div>
   <div id="detail"></div>
 </main>
+<div id="viewer"><img alt=""></div>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -125,6 +135,15 @@ async function detail() {
         <span><i style="background:#7c8db5"></i>Ứng dụng</span><span><i style="background:var(--warn)"></i>Giải trí</span>
         <span><i style="background:var(--idle)"></i>Rảnh</span></div>
     </div>
+    <div class="card">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <h2 style="margin:0 auto 0 0">Chụp màn hình</h2>
+        <button class="primary" onclick="shoot('zalo')">Chụp cửa sổ Zalo</button>
+        <button onclick="shoot('screen')">Chụp toàn màn hình</button>
+      </div>
+      <p class="muted" style="margin:6px 0 0">Ảnh về sau khoảng 10–20 giây. Nhân viên sẽ nhận thông báo mỗi lần bị chụp. Mọi lần chụp đều được ghi lại.</p>
+      <div class="shots" id="shots"></div>
+    </div>
     <div class="grid">
       <div class="card"><h2>Ứng dụng</h2>${bars(p.apps, p.active, n => n.toLowerCase().startsWith("zalo") ? "zalo" : "")}</div>
       <div class="card"><h2>Trang web</h2>${bars(p.domains, p.active, () => "")}
@@ -133,7 +152,37 @@ async function detail() {
     <div class="card"><h2>Chi tiết theo thời gian (≥ 10 giây, mới nhất trước)</h2>
       <div class="tl"><table><thead><tr><th>Giờ</th><th class="num">Thời lượng</th><th>Ứng dụng</th><th>Trang web</th><th>Tiêu đề cửa sổ</th></tr></thead>
       <tbody>${rows}</tbody></table></div></div>`;
+  loadShots();
 }
+
+let shotTimer = null;
+async function loadShots() {
+  const el = $("#shots"); if (!el || !selected) return;
+  const r = await fetch(`/api/admin/screenshots?computer=${encodeURIComponent(selected)}&day=${$("#day").value}`);
+  const shots = (await r.json()).shots;
+  const what = m => m === "zalo" ? "Zalo" : "Toàn màn hình";
+  el.innerHTML = shots.length ? shots.map(s => `
+    <div class="shot">
+      ${s.status === "done" ? `<img src="/shot/${s.id}.png" loading="lazy" onclick="view(this.src)" alt="">`
+        : s.status === "error" ? `<div class="box err">${esc(s.error)}</div>`
+        : `<div class="box">${s.status === "sent" ? "Máy đang chụp…" : "Đang chờ máy nhận lệnh…"}</div>`}
+      <div class="cap"><b>${what(s.mode)}</b> · ${tm(s.requested_at)}<br><span class="muted">Yêu cầu bởi ${esc(s.requested_by)}</span>
+      ${s.status === "done" ? ` · <a href="/shot/${s.id}.png" download="${esc(selected)}_${s.id}.png">Tải về</a>` : ""}</div>
+    </div>`).join("") : `<p class="muted">Chưa chụp lần nào trong ngày này.</p>`;
+  clearTimeout(shotTimer);
+  if (shots.some(s => s.status === "pending" || s.status === "sent")) shotTimer = setTimeout(loadShots, 3000);
+}
+
+async function shoot(mode) {
+  const label = mode === "zalo" ? "cửa sổ Zalo" : "toàn màn hình";
+  if (!confirm(`Chụp ${label} của máy ${selected}?\nNhân viên sẽ nhận được thông báo.`)) return;
+  await fetch("/api/admin/screenshot", { method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({ computer: selected, mode }) });
+  loadShots();
+}
+
+function view(src) { const v = $("#viewer"); v.querySelector("img").src = src; v.style.display = "flex"; }
+$("#viewer").onclick = () => $("#viewer").style.display = "none";
 
 $("#reload").onclick = load;
 $("#day").onchange = () => { selected = null; $("#detail").innerHTML = ""; load(); };

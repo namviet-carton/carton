@@ -7,7 +7,8 @@ Ghi lai (moi vai giay):
   - Trang web dang xem (ten mien) neu la trinh duyet
   - Thoi gian ranh (khong cham chuot / ban phim)
 
-KHONG ghi: noi dung tin nhan Zalo, phim go, mat khau, anh chup man hinh.
+Chup man hinh (toan man hinh / cua so Zalo) CHI khi quan ly yeu cau tren trang quan ly;
+moi lan chup nhan vien deu nhan thong bao. KHONG ghi phim go, mat khau.
 
 Chi dung thu vien chuan cua Python (ctypes) -> dong goi .exe de dang.
 Tuy chon: cai them goi `uiautomation` de doc duoc dia chi URL day du tu trinh duyet.
@@ -21,6 +22,7 @@ import socket
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from urllib.parse import urlparse
@@ -41,7 +43,7 @@ DEFAULT_CONFIG = {
     "send_seconds": 60,
     "idle_seconds": 300,
     "read_browser_url": True,
-    "show_notice": True,
+    "poll_seconds": 10,
 }
 
 
@@ -263,15 +265,62 @@ def log(msg):
         pass
 
 
-def show_notice():
-    text = ("Máy tính này thuộc công ty và đang chạy phần mềm ghi nhận thời gian sử dụng "
-            "ứng dụng (Zalo, Excel...) và trang web, theo quy định nội bộ của công ty.\n\n"
-            "Phần mềm KHÔNG đọc nội dung tin nhắn, KHÔNG ghi phím gõ, KHÔNG chụp màn hình.\n"
-            "Mọi thắc mắc xin liên hệ phòng Hành chính.")
+def popup(text, title):
+    """Hop thong bao khong chan chuong trinh, luon nam tren cung."""
     threading.Thread(
-        target=lambda: user32.MessageBoxW(0, text, "Thông báo giám sát máy tính", 0x40 | 0x40000),
+        target=lambda: user32.MessageBoxW(0, text, title, 0x40 | 0x40000 | 0x1000),
         daemon=True,
     ).start()
+
+
+def show_notice():
+    popup("Máy tính này thuộc công ty và đang chạy phần mềm ghi nhận thời gian sử dụng "
+          "ứng dụng (Zalo, Excel...) và trang web, theo quy định nội bộ của công ty.\n\n"
+          "Quản lý có thể yêu cầu chụp màn hình (toàn màn hình hoặc cửa sổ Zalo). "
+          "Mỗi lần bị chụp, bạn sẽ nhận được thông báo ngay trên máy này.\n"
+          "Phần mềm KHÔNG ghi phím gõ, KHÔNG đọc mật khẩu.\n"
+          "Mọi thắc mắc xin liên hệ phòng Hành chính.",
+          "Thông báo giám sát máy tính")
+
+
+# ---------------------------------------------------------------- lenh tu may chu
+def api(cfg, path, data=None, ctype="application/json"):
+    req = urllib.request.Request(
+        cfg["server_url"].rstrip("/") + path, data=data, method="POST" if data is not None else "GET",
+        headers={"Content-Type": ctype, "X-Token": cfg["token"]},
+    )
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def run_command(cfg, cmd):
+    import screenshot  # chi nap khi can
+    mode = cmd.get("mode", "zalo")
+    q = f"/api/agent/screenshot?cmd={int(cmd['id'])}&computer={urllib.parse.quote(socket.gethostname())}"
+    try:
+        png = screenshot.capture_zalo() if mode == "zalo" else screenshot.capture_screen()
+    except Exception as e:
+        log(f"Chup man hinh loi: {e}")
+        api(cfg, q + "&error=" + urllib.parse.quote(str(e)[:300]), b"", "image/png")
+        return
+    api(cfg, q, png, "image/png")
+    what = "cửa sổ Zalo" if mode == "zalo" else "toàn màn hình"
+    log(f"Da chup {what} theo yeu cau cua {cmd.get('requested_by')}")
+    # Thong bao bat buoc cho nhan vien - khong tat duoc
+    popup(f"Quản lý ({cmd.get('requested_by', '')}) vừa chụp {what} của máy này "
+          f"lúc {datetime.now():%H:%M} ngày {datetime.now():%d/%m/%Y}.",
+          "Thông báo: màn hình vừa được chụp")
+
+
+def command_loop(cfg):
+    path = "/api/agent/commands?computer=" + urllib.parse.quote(socket.gethostname())
+    while True:
+        try:
+            for cmd in api(cfg, path).get("commands", []):
+                run_command(cfg, cmd)
+        except Exception as e:
+            log(f"Hoi lenh that bai: {e}")
+        time.sleep(cfg.get("poll_seconds", 10))
 
 
 def single_instance():
@@ -283,9 +332,9 @@ def main():
     if not single_instance():
         return
     cfg = load_config()
-    if cfg.get("show_notice", True):
-        show_notice()
+    show_notice()
     log("Khoi dong agent")
+    threading.Thread(target=command_loop, args=(cfg,), daemon=True).start()
     col = Collector(cfg)
     last_send = time.time()
     while True:

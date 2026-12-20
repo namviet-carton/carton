@@ -6,6 +6,7 @@ Mo trinh duyet:  http://<ip-may-chu>:8765   (dang nhap: admin / mat khau trong s
 import base64
 import json
 import os
+import re
 import sqlite3
 import threading
 from datetime import date, datetime
@@ -50,13 +51,38 @@ CREATE TABLE IF NOT EXISTS records (
 CREATE INDEX IF NOT EXISTS idx_day ON records(day, computer);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_uniq ON records(computer, user, start, app, title);
 CREATE TABLE IF NOT EXISTS seen (computer TEXT, user TEXT, last_seen TEXT, PRIMARY KEY(computer, user));
+CREATE TABLE IF NOT EXISTS commands (
+  id INTEGER PRIMARY KEY,
+  computer TEXT, mode TEXT, requested_by TEXT, requested_at TEXT,
+  status TEXT,            -- pending / sent / done / error
+  sent_at TEXT, done_at TEXT, error TEXT, file TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cmd ON commands(computer, status);
 """)
+SHOT_DIR = os.path.join(HERE, "screenshots")
+os.makedirs(SHOT_DIR, exist_ok=True)
+
+
+def now_iso():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def safe_name(s):
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", s)[:60] or "may"
 
 
 def cleanup_old():
     with DB_LOCK:
-        DB.execute("DELETE FROM records WHERE day < date('now', ?)", (f"-{int(CFG['keep_days'])} days",))
+        keep = (f"-{int(CFG['keep_days'])} days",)
+        DB.execute("DELETE FROM records WHERE day < date('now', ?)", keep)
+        old = DB.execute("SELECT file FROM commands WHERE requested_at < date('now', ?) AND file IS NOT NULL", keep).fetchall()
+        DB.execute("DELETE FROM commands WHERE requested_at < date('now', ?)", keep)
         DB.commit()
+    for (f,) in old:
+        try:
+            os.remove(os.path.join(SHOT_DIR, f))
+        except OSError:
+            pass
 
 
 def category(app, domain):
@@ -145,6 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 u, _, pw = base64.b64decode(h[6:]).decode("utf-8").partition(":")
                 if u == CFG["admin_user"] and pw == CFG["admin_password"]:
+                    self.admin_name = u
                     return True
             except Exception:
                 pass
@@ -154,14 +181,37 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         return False
 
+    def _agent_ok(self):
+        if self.headers.get("X-Token") == CFG["agent_token"]:
+            return True
+        self._send(403, {"error": "sai token"})
+        return False
+
+    def _body(self, limit):
+        n = int(self.headers.get("Content-Length", 0))
+        if n > limit:
+            raise ValueError("du lieu qua lon")
+        return self.rfile.read(n)
+
     def do_POST(self):
-        if urlparse(self.path).path != "/api/records":
-            return self._send(404, {"error": "not found"})
-        if self.headers.get("X-Token") != CFG["agent_token"]:
-            return self._send(403, {"error": "sai token"})
+        u = urlparse(self.path)
+        qs = parse_qs(u.query)
+        if u.path == "/api/records":
+            if self._agent_ok():
+                self.save_records()
+        elif u.path == "/api/agent/screenshot":
+            if self._agent_ok():
+                self.save_screenshot(qs)
+        elif u.path == "/api/admin/screenshot":
+            if self._admin_ok():
+                self.request_screenshot()
+        else:
+            self._send(404, {"error": "not found"})
+
+    # ---- agent gui du lieu hoat dong
+    def save_records(self):
         try:
-            n = int(self.headers.get("Content-Length", 0))
-            data = json.loads(self.rfile.read(min(n, 20_000_000)))
+            data = json.loads(self._body(20_000_000))
             comp = str(data["computer"])[:100]
             user = str(data["user"])[:100]
             rows = []
@@ -175,24 +225,107 @@ class Handler(BaseHTTPRequestHandler):
         with DB_LOCK:
             DB.executemany("INSERT OR IGNORE INTO records(computer,user,app,title,domain,idle,start,end,seconds,day)"
                            " VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
-            DB.execute("INSERT OR REPLACE INTO seen VALUES (?,?,?)",
-                       (comp, user, datetime.now().isoformat(timespec="seconds")))
+            DB.execute("INSERT OR REPLACE INTO seen VALUES (?,?,?)", (comp, user, now_iso()))
             DB.commit()
         self._send(200, {"ok": True, "saved": len(rows)})
 
+    # ---- agent hoi lenh chup man hinh
+    def agent_commands(self, qs):
+        comp = qs.get("computer", [""])[0]
+        with DB_LOCK:
+            # lenh da gui qua 5 phut ma khong co ket qua -> bao loi
+            DB.execute("UPDATE commands SET status='error', error='Máy không phản hồi', done_at=?"
+                       " WHERE status='sent' AND sent_at < ?",
+                       (now_iso(), datetime.fromtimestamp(datetime.now().timestamp() - 300).isoformat(timespec="seconds")))
+            rows = DB.execute("SELECT id, mode, requested_by FROM commands WHERE computer=? COLLATE NOCASE"
+                              " AND status='pending' ORDER BY id", (comp,)).fetchall()
+            DB.executemany("UPDATE commands SET status='sent', sent_at=? WHERE id=?", [(now_iso(), r[0]) for r in rows])
+            DB.commit()
+        self._send(200, {"commands": [{"id": i, "mode": m, "requested_by": b} for i, m, b in rows]})
+
+    # ---- agent gui anh chup len
+    def save_screenshot(self, qs):
+        try:
+            cid = int(qs["cmd"][0])
+            comp = qs.get("computer", [""])[0]
+            err = qs.get("error", [""])[0]
+            png = self._body(40_000_000)
+        except Exception as e:
+            return self._send(400, {"error": str(e)})
+        with DB_LOCK:
+            row = DB.execute("SELECT computer, status FROM commands WHERE id=?", (cid,)).fetchone()
+        if not row or row[0].lower() != comp.lower() or row[1] in ("done", "error"):
+            return self._send(409, {"error": "lenh khong hop le"})
+        fname = None
+        if not err:
+            if not png.startswith(b"\x89PNG"):
+                err = "Ảnh không hợp lệ"
+            else:
+                day = date.today().isoformat()
+                os.makedirs(os.path.join(SHOT_DIR, day), exist_ok=True)
+                fname = f"{day}/{safe_name(row[0])}_{cid}_{datetime.now():%H%M%S}.png"
+                with open(os.path.join(SHOT_DIR, fname), "wb") as f:
+                    f.write(png)
+        with DB_LOCK:
+            DB.execute("UPDATE commands SET status=?, done_at=?, error=?, file=? WHERE id=?",
+                       ("error" if err else "done", now_iso(), err[:300] or None, fname, cid))
+            DB.commit()
+        self._send(200, {"ok": True})
+
+    # ---- quan ly bam nut "Chup"
+    def request_screenshot(self):
+        try:
+            data = json.loads(self._body(10_000))
+            comp = str(data["computer"])[:100]
+            mode = "screen" if data.get("mode") == "screen" else "zalo"
+        except Exception as e:
+            return self._send(400, {"error": str(e)})
+        with DB_LOCK:
+            cur = DB.execute("INSERT INTO commands(computer, mode, requested_by, requested_at, status)"
+                             " VALUES (?,?,?,?, 'pending')", (comp, mode, self.admin_name, now_iso()))
+            DB.commit()
+        self._send(200, {"ok": True, "id": cur.lastrowid})
+
+    def list_screenshots(self, qs):
+        comp = qs.get("computer", [""])[0]
+        day = qs.get("day", [date.today().isoformat()])[0][:10]
+        with DB_LOCK:
+            rows = DB.execute("SELECT id, mode, requested_by, requested_at, status, done_at, error, file"
+                              " FROM commands WHERE computer=? AND substr(requested_at,1,10)=? ORDER BY id DESC",
+                              (comp, day)).fetchall()
+        keys = ["id", "mode", "requested_by", "requested_at", "status", "done_at", "error", "file"]
+        self._send(200, {"shots": [dict(zip(keys, r)) for r in rows]})
+
+    def serve_shot(self, cid):
+        with DB_LOCK:
+            row = DB.execute("SELECT file FROM commands WHERE id=?", (cid,)).fetchone()
+        if not row or not row[0]:
+            return self._send(404, {"error": "khong co anh"})
+        with open(os.path.join(SHOT_DIR, row[0]), "rb") as f:
+            self._send(200, f.read(), "image/png")
+
     def do_GET(self):
         u = urlparse(self.path)
+        qs = parse_qs(u.query)
+        if u.path == "/api/agent/commands":
+            if self._agent_ok():
+                self.agent_commands(qs)
+            return
         if not self._admin_ok():
             return
         if u.path in ("/", "/index.html"):
             with open(os.path.join(HERE, "dashboard.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
         if u.path == "/api/summary":
-            qs = parse_qs(u.query)
             day = qs.get("day", [date.today().isoformat()])[0][:10]
             comp = qs.get("computer", [None])[0]
             return self._send(200, {"day": day, "people": summary(day, comp),
                                     "flag_domains": CFG["flag_domains"]})
+        if u.path == "/api/admin/screenshots":
+            return self.list_screenshots(qs)
+        m = re.fullmatch(r"/shot/(\d+)\.png", u.path)
+        if m:
+            return self.serve_shot(int(m.group(1)))
         self._send(404, {"error": "not found"})
 
 

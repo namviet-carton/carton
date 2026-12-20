@@ -3,3 +3,4 @@ __pycache__/
 agent/build/
 agent/dist/
 *.spec
+screenshots/

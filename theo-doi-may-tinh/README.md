@@ -15,14 +15,19 @@ Phần mềm ghi lại nhân viên dùng **ứng dụng nào** (Zalo, Excel, Wor
 
 | Có ghi | KHÔNG ghi |
 |---|---|
-| Tên ứng dụng đang mở phía trước (Zalo.exe, chrome.exe…) | Nội dung tin nhắn Zalo |
-| Tiêu đề cửa sổ (vd: `bao-gia.xlsx - Excel`) | Phím gõ, mật khẩu |
-| Tên trang web (vd: `youtube.com`) | Ảnh chụp màn hình |
-| Giờ bắt đầu, giờ kết thúc, thời gian rảnh | Tệp tin cá nhân |
+| Tên ứng dụng đang mở phía trước (Zalo.exe, chrome.exe…) | Phím gõ, mật khẩu |
+| Tiêu đề cửa sổ (vd: `bao-gia.xlsx - Excel`) | Tệp tin cá nhân |
+| Tên trang web (vd: `youtube.com`) | Màn hình (trừ khi quản lý bấm chụp) |
+| Giờ bắt đầu, giờ kết thúc, thời gian rảnh | |
+| Ảnh chụp cửa sổ Zalo / toàn màn hình, **chỉ khi quản lý bấm nút chụp** | |
 
-Mỗi lần khởi động, phần mềm hiện một thông báo cho nhân viên biết máy đang được giám sát.
+Mỗi lần khởi động, phần mềm hiện một thông báo cho nhân viên biết máy đang được giám sát và có thể bị chụp màn hình. **Mỗi lần bị chụp, nhân viên cũng nhận một thông báo** cho biết ai chụp và lúc nào. Hai thông báo này không tắt được.
 
-> **Lưu ý pháp lý:** theo Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân, công ty nên **thông báo bằng văn bản** cho nhân viên và **đưa việc giám sát vào nội quy** (hoặc lấy chữ ký đồng ý) trước khi triển khai. Chỉ cài phần mềm trên **máy của công ty**.
+> **Lưu ý pháp lý – đọc kỹ trước khi dùng tính năng chụp Zalo:**
+> - Ảnh chụp Zalo có thể chứa **tin nhắn riêng tư** của nhân viên và của người ngoài công ty. Điều 21 Hiến pháp và Bộ luật Dân sự bảo vệ bí mật thư tín, tin nhắn. Điều 159 Bộ luật Hình sự xử lý hình sự hành vi xâm phạm bí mật thư tín, tin nhắn của người khác.
+> - Theo Nghị định 13/2023/NĐ-CP, công ty phải **thông báo bằng văn bản** và có **sự đồng ý của nhân viên** (ký xác nhận), đồng thời đưa nội dung này vào nội quy hoặc hợp đồng lao động.
+> - Nên quy định nhân viên **dùng Zalo công việc riêng** trên máy công ty và chỉ chụp khi có lý do công việc rõ ràng. Mọi lần chụp đều được lưu lại: ai chụp, chụp lúc nào.
+> - Chỉ cài phần mềm trên **máy của công ty**. Hạn chế số người biết mật khẩu trang quản lý.
 
 ---
 
@@ -67,10 +72,22 @@ Khi mất mạng, dữ liệu được lưu tạm trên máy nhân viên và t�
 ## Trang quản lý
 
 - **Tổng hợp theo máy:** giờ bật máy, giờ cuối cùng hoạt động, tổng thời gian làm việc, thời gian dùng Zalo, thời gian xem web giải trí (tô đỏ nếu quá 30 phút), thời gian rảnh. Chấm xanh nghĩa là máy đang bật.
-- **Bấm vào một máy** để xem:
+- **Bấm vào một máy** để chụp màn hình (xem phần dưới), hoặc để xem:
   - thanh thời gian cả ngày, tô màu theo Zalo / Web / Ứng dụng / Giải trí / Rảnh;
   - các ứng dụng và trang web dùng nhiều nhất;
   - danh sách chi tiết từng khoảng thời gian.
+
+## Chụp màn hình theo yêu cầu
+
+1. Trên trang quản lý, bấm vào một máy, rồi bấm **Chụp cửa sổ Zalo** hoặc **Chụp toàn màn hình**.
+2. Máy nhân viên cứ 10 giây hỏi máy chủ một lần, nên khoảng 10–20 giây sau ảnh sẽ hiện ra. Bấm vào ảnh để phóng to, hoặc bấm **Tải về**.
+3. Nếu không chụp được, ô ảnh sẽ báo lý do:
+   - *Zalo không mở trên máy này*: Zalo đã tắt hoặc chỉ chạy ẩn dưới khay hệ thống.
+   - *Cửa sổ Zalo đang thu nhỏ*: Zalo đang thu nhỏ xuống thanh tác vụ, không chụp được. Hãy thử **Chụp toàn màn hình**.
+   - *Máy không phản hồi*: máy đã tắt, mất mạng hoặc đang khóa màn hình.
+4. Ảnh được lưu trên máy chủ, trong thư mục `server/screenshots/<ngày>/`, và tự xóa sau `keep_days` ngày.
+
+Chụp **cửa sổ Zalo** vẫn lấy được nội dung Zalo kể cả khi Zalo đang bị cửa sổ khác che.
 
 ## Cấu hình agent (`config.json`)
 
@@ -82,6 +99,6 @@ Khi mất mạng, dữ liệu được lưu tạm trên máy nhân viên và t�
 | `send_seconds` | Bao nhiêu giây gửi lên máy chủ 1 lần | 60 |
 | `idle_seconds` | Không đụng chuột/bàn phím bao lâu thì tính là rảnh | 300 |
 | `read_browser_url` | Có đọc tên trang web từ thanh địa chỉ trình duyệt hay không | true |
-| `show_notice` | Có hiện thông báo cho nhân viên khi khởi động hay không | true |
+| `poll_seconds` | Bao nhiêu giây hỏi máy chủ 1 lần xem có lệnh chụp màn hình không | 10 |
 
 **Trình duyệt hỗ trợ:** Chrome, Edge, Cốc Cốc, Firefox, Brave, Opera. Phần mềm đọc tên trang web bằng gói `uiautomation`, gói này đã được `build.bat` đóng sẵn vào file exe. Nếu không đọc được, trang quản lý vẫn hiện tiêu đề tab.
