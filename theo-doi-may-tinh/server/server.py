@@ -4,6 +4,7 @@ Chi dung thu vien chuan Python 3.9+. Chay:  python server.py
 Mo trinh duyet:  http://<ip-may-chu>:8765   (dang nhap: admin / mat khau trong server_config.json)
 """
 import base64
+import emailer
 import json
 import os
 import re
@@ -27,6 +28,19 @@ DEFAULT = {
     "flag_domains": ["facebook.com", "youtube.com", "tiktok.com", "shopee.vn",
                      "lazada.vn", "netflix.com", "instagram.com"],
     "flag_apps": [],
+    "email": {
+        "enabled": False,
+        "smtp_host": "smtp.gmail.com",
+        "smtp_port": 587,
+        "use_tls": True,
+        "smtp_user": "quanly@congty.com",
+        "smtp_password": "mat-khau-ung-dung-16-ky-tu",
+        "from_addr": "Giam sat may tinh <quanly@congty.com>",
+        "cc_admin": ""
+    },
+    "employees": {
+        "KETOAN-01": {"name": "Nguyen Thi Lan", "email": "lan@congty.com"}
+    },
 }
 
 
@@ -69,6 +83,27 @@ def now_iso():
 
 def safe_name(s):
     return re.sub(r"[^A-Za-z0-9_.-]", "_", s)[:60] or "may"
+
+
+def latest_user(computer):
+    with DB_LOCK:
+        row = DB.execute("SELECT user FROM seen WHERE computer=? COLLATE NOCASE"
+                         " ORDER BY last_seen DESC LIMIT 1", (computer,)).fetchone()
+    return row[0] if row else ""
+
+
+def send_capture_email(computer, mode, requested_by, when_iso):
+    if not CFG.get("email", {}).get("enabled"):
+        return
+    info = emailer.employee_info(CFG, computer, latest_user)
+    if not info or not info.get("email"):
+        print(f"[email] Khong co email cho may {computer}, bo qua thong bao.")
+        return
+    try:
+        emailer.notify_capture(CFG, info, computer, mode, requested_by, when_iso)
+        print(f"[email] Da gui thong bao chup toi {info['email']}")
+    except Exception as e:
+        print(f"[email] Gui that bai toi {info.get('email')}: {e}")
 
 
 def cleanup_old():
@@ -253,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return self._send(400, {"error": str(e)})
         with DB_LOCK:
-            row = DB.execute("SELECT computer, status FROM commands WHERE id=?", (cid,)).fetchone()
+            row = DB.execute("SELECT computer, status, mode, requested_by FROM commands WHERE id=?", (cid,)).fetchone()
         if not row or row[0].lower() != comp.lower() or row[1] in ("done", "error"):
             return self._send(409, {"error": "lenh khong hop le"})
         fname = None
@@ -267,9 +302,13 @@ class Handler(BaseHTTPRequestHandler):
                 with open(os.path.join(SHOT_DIR, fname), "wb") as f:
                     f.write(png)
         with DB_LOCK:
+            done_at = now_iso()
             DB.execute("UPDATE commands SET status=?, done_at=?, error=?, file=? WHERE id=?",
-                       ("error" if err else "done", now_iso(), err[:300] or None, fname, cid))
+                       ("error" if err else "done", done_at, err[:300] or None, fname, cid))
             DB.commit()
+        if not err:
+            threading.Thread(target=send_capture_email,
+                             args=(row[0], row[2], row[3], done_at), daemon=True).start()
         self._send(200, {"ok": True})
 
     # ---- quan ly bam nut "Chup"

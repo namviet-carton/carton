@@ -7,5 +7,21 @@
   "db_file": "theodoi.db",
   "keep_days": 90,
   "flag_domains": ["facebook.com", "youtube.com", "tiktok.com", "shopee.vn", "lazada.vn", "netflix.com", "instagram.com"],
-  "flag_apps": []
+  "flag_apps": [],
+
+  "email": {
+    "enabled": false,
+    "smtp_host": "smtp.gmail.com",
+    "smtp_port": 587,
+    "use_tls": true,
+    "smtp_user": "quanly@congty.com",
+    "smtp_password": "mat-khau-ung-dung-16-ky-tu",
+    "from_addr": "Giam sat may tinh <quanly@congty.com>",
+    "cc_admin": ""
+  },
+
+  "employees": {
+    "KETOAN-01": { "name": "Nguyen Thi Lan", "email": "lan@congty.com" },
+    "lan":       { "name": "Nguyen Thi Lan", "email": "lan@congty.com" }
+  }
 }

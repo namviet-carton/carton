@@ -89,6 +89,44 @@ Khi mất mạng, dữ liệu được lưu tạm trên máy nhân viên và t�
 
 Chụp **cửa sổ Zalo** vẫn lấy được nội dung Zalo kể cả khi Zalo đang bị cửa sổ khác che.
 
+## Gửi email báo cho nhân viên khi bị chụp màn hình
+
+Ngoài thông báo hiện trên máy, máy chủ có thể **gửi email cho chính nhân viên** mỗi khi máy họ bị chụp — minh bạch và có bằng chứng đã thông báo.
+
+Mở `server/server_config.json`, phần `email` và `employees`:
+
+```json
+"email": {
+  "enabled": true,
+  "smtp_host": "smtp.gmail.com",
+  "smtp_port": 587,
+  "use_tls": true,
+  "smtp_user": "quanly@congty.com",
+  "smtp_password": "mat-khau-ung-dung-16-ky-tu",
+  "from_addr": "Giam sat may tinh <quanly@congty.com>",
+  "cc_admin": "sep@congty.com"
+},
+"employees": {
+  "KETOAN-01": { "name": "Nguyen Thi Lan", "email": "lan@congty.com" }
+}
+```
+
+- `enabled`: bật/tắt gửi email. Để `false` thì chỉ có thông báo trên máy.
+- `smtp_user` / `smtp_password`: tài khoản email dùng để gửi. Với Gmail phải bật xác minh 2 bước rồi tạo **Mật khẩu ứng dụng** (App Password) 16 ký tự, dán vào `smtp_password` (không dùng mật khẩu đăng nhập thường).
+- `cc_admin`: nếu điền, mỗi email gửi cho nhân viên sẽ gửi kèm (CC) cho quản lý — để lưu bằng chứng. Để trống `""` nếu không cần.
+- `employees`: địa chỉ email từng nhân viên. **Khóa** là **tên máy** (xem ở cột đầu trang quản lý) hoặc **tên đăng nhập Windows**. Máy nào không khai trong danh sách này thì không gửi email (vẫn có thông báo trên máy).
+
+Khi quản lý bấm chụp và máy chụp thành công, nhân viên nhận email như sau:
+
+> **Chủ đề:** Thông báo: màn hình máy tính của bạn vừa được chụp
+> Kính gửi Nguyễn Thị Lan,
+> Máy tính công ty của bạn (KETOAN-01) vừa được quản lý chụp cửa sổ Zalo lúc 2026-12-20 14:55…
+> Người yêu cầu chụp: admin
+
+Gmail chặn cổng 587 ra ngoài ở một số mạng công ty; nếu không gửi được, xem dòng `[email] Gui that bai...` in ra ở cửa sổ máy chủ để biết lý do, hoặc dùng SMTP nội bộ của công ty.
+
+> Nếu `email.enabled = false` hoặc chưa khai email cho máy đó, phần mềm vẫn chạy bình thường, chỉ không gửi email.
+
 ## Cấu hình agent (`config.json`)
 
 | Khóa | Ý nghĩa | Mặc định |
