@@ -47,12 +47,25 @@ DEFAULT_CONFIG = {
 }
 
 
-def load_config():
-    path = os.path.join(base_dir(), "config.json")
-    cfg = dict(DEFAULT_CONFIG)
-    if os.path.exists(path):
+def _read_json(path):
+    try:
         with open(path, "r", encoding="utf-8") as f:
-            cfg.update(json.load(f))
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def load_config():
+    """Nap cau hinh, theo thu tu uu tien tang dan:
+    1) DEFAULT_CONFIG
+    2) config.json nhung san trong file .exe (sys._MEIPASS) - do TAO_BO_CAI.bat dat vao
+    3) config.json nam canh file dang chay (thu muc cai dat) - uu tien cao nhat
+    """
+    cfg = dict(DEFAULT_CONFIG)
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        cfg.update(_read_json(os.path.join(bundled, "config.json")))
+    cfg.update(_read_json(os.path.join(base_dir(), "config.json")))
     return cfg
 
 
@@ -328,7 +341,74 @@ def single_instance():
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
 
 
+# ---------------------------------------------------------------- tu cai dat
+def install_dir():
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, APP_NAME, "app")
+
+
+def set_autostart(exe_path):
+    """Dat tu chay khi dang nhap Windows (HKCU - khong can quyen admin)."""
+    import winreg
+    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                         r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE)
+    winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, f'"{exe_path}"')
+    winreg.CloseKey(key)
+
+
+def consent_blocking():
+    """Hop thong bao co nut Dong y / Huy. Tra ve True neu nguoi dung bam Dong y."""
+    text = ("PHẦN MỀM GIÁM SÁT MÁY TÍNH – CÔNG TY\n\n"
+            "Sau khi cài, phần mềm sẽ ghi nhận thời gian dùng ứng dụng (Zalo, Excel...), "
+            "trang web và thời gian rảnh; và cho phép quản lý chụp màn hình khi có yêu cầu "
+            "(mỗi lần chụp bạn đều nhận thông báo). Phần mềm KHÔNG ghi phím gõ, KHÔNG đọc mật khẩu.\n\n"
+            "Ảnh chụp Zalo có thể chứa tin nhắn riêng tư; chỉ cài trên máy công ty, cho người đã "
+            "được công ty thông báo và đồng ý.\n\n"
+            "Bấm OK để đồng ý và cài đặt. Bấm Cancel để thoát.")
+    # MB_OKCANCEL=1, MB_ICONINFORMATION=0x40, MB_TOPMOST=0x40000 ; IDOK=1
+    return user32.MessageBoxW(0, text, "Cài đặt phần mềm giám sát", 1 | 0x40 | 0x40000) == 1
+
+
+def maybe_self_install():
+    """Khi chay lan dau tu file tai ve: tu chep vao thu muc cai dat, dat tu chay, roi mo lai.
+    Tra ve True neu da cai (ham goi nen thoat)."""
+    if not getattr(sys, "frozen", False):
+        return False  # chay dang .py (luc phat trien) -> bo qua
+    import shutil
+    import subprocess
+    exe = sys.executable
+    dest_dir = install_dir()
+    dest_exe = os.path.join(dest_dir, "NamVietTheoDoi.exe")
+    if os.path.normcase(os.path.dirname(exe)) == os.path.normcase(dest_dir):
+        return False  # dang chay tu thu muc cai dat -> chay binh thuong
+    if os.path.exists(dest_exe) and os.path.normcase(exe) != os.path.normcase(dest_exe):
+        # Da cai roi: chi mo ban da cai len
+        try:
+            subprocess.Popen([dest_exe])
+        except Exception:
+            pass
+        return True
+    if not consent_blocking():
+        return True  # nguoi dung tu choi -> thoat, khong cai
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+        shutil.copy2(exe, dest_exe)
+        cfg = load_config()  # lay cau hinh nhung san (server_url, token)
+        with open(os.path.join(dest_dir, "config.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        set_autostart(dest_exe)
+        log("Da tu cai dat vao " + dest_dir)
+        subprocess.Popen([dest_exe])
+        popup("Đã cài đặt xong. Phần mềm sẽ tự chạy mỗi khi bạn đăng nhập Windows.",
+              "Cài đặt hoàn tất")
+    except Exception as e:
+        user32.MessageBoxW(0, "Cài đặt lỗi: " + str(e), "Lỗi", 0x10 | 0x40000)
+    return True
+
+
 def main():
+    if maybe_self_install():
+        return
     if not single_instance():
         return
     cfg = load_config()

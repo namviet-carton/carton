@@ -52,38 +52,42 @@ Chọn 1 máy luôn bật trong công ty (có thể là máy kế toán hoặc m
 
 Để máy chủ tự chạy khi bật máy, đặt một shortcut của `start_server.bat` vào thư mục `shell:startup`.
 
-## Bước 2 – Tạo bộ cài đặt (làm 1 lần, trên một máy Windows có Python)
+## Bước 2 – Tạo ra MỘT file cài đặt (làm 1 lần, trên một máy Windows)
 
-**a) Đóng gói agent thành file .exe**
+> **Vì sao phải có bước này?** File `.exe` chạy trên Windows bắt buộc phải được "đóng gói" trên một máy Windows — không thể tạo sẵn từ nơi khác. Bạn chỉ làm **một lần** trên **một** máy (máy của bạn hoặc của IT), ra được một file, rồi mang file đó đi cài cho tất cả nhân viên.
 
-1. Bấm đúp `agent/build.bat`. Máy sẽ tự cài PyInstaller và tạo `agent/dist/NamVietTheoDoi.exe`.
+**Cách nhanh nhất – chỉ một lần bấm:**
 
-**b) Tạo bộ cài `Setup.exe` (khuyến dùng)**
+1. Bấm đúp **`agent/TAO_BO_CAI.bat`**.
+2. Nó hỏi **địa chỉ máy chủ** và **mã bí mật** — gõ vào (hoặc Enter để lấy mẫu). Nếu máy chưa có Python, nó **tự cài Python**.
+3. Chờ vài phút. Xong, bạn có **một file duy nhất: `CaiDat_TheoDoiMayTinh.exe`** (đặt ngay cạnh file bat và trên Desktop).
 
-2. Cài [Inno Setup 6](https://jrsoftware.org/isdl.php) — công cụ tạo bộ cài miễn phí (bấm Next vài lần là xong).
-3. Bấm đúp `agent/installer/build_installer.bat`.
-4. Bộ cài nằm ở `agent/installer/Output/CaiDat_TheoDoiMayTinh.exe`. Đây là **một file duy nhất** để mang đi cài.
+File `.exe` này đã **gói sẵn mọi thứ** (cả Python) — máy nhân viên không cần cài gì thêm.
 
-## Bước 3 – Cài lên máy nhân viên
+## Bước 3 – Cài lên máy nhân viên (một lần bấm)
 
-Chép `CaiDat_TheoDoiMayTinh.exe` vào USB hoặc thư mục chia sẻ, rồi trên máy nhân viên **bấm đúp** để cài (bấm "Yes" khi Windows hỏi quyền quản trị). Bộ cài sẽ:
+Chép `CaiDat_TheoDoiMayTinh.exe` sang máy nhân viên (USB hoặc thư mục chia sẻ), rồi **bấm đúp**:
 
-1. Hiện **trang thông báo giám sát** — người cài đọc và bấm "Tiếp theo" để xác nhận.
-2. Cho nhập **địa chỉ máy chủ** và **mã bí mật** (đã điền sẵn mẫu, sửa cho đúng).
-3. Cài phần mềm vào `Program Files`, tự tạo `config.json`, và đặt tự chạy mỗi khi có người đăng nhập Windows.
-4. Khởi động phần mềm ngay.
+1. Hiện **thông báo giám sát** — nhân viên/người cài bấm **OK** để đồng ý (bấm Cancel thì thoát, không cài).
+2. Phần mềm **tự chép** vào máy, **tự đặt chạy nền** mỗi khi đăng nhập Windows, và **tự khởi động ngay**.
+3. **Không cần quyền admin, không cần cài gì thêm.**
 
-**Gỡ cài đặt:** vào *Settings → Apps* (hoặc *Control Panel → Programs*), tìm "Nam Việt - Theo dõi máy tính", bấm *Uninstall*.
+Địa chỉ máy chủ và mã bí mật đã được gói sẵn trong file ở Bước 2, nên nhân viên không phải nhập gì.
 
-**Cài hàng loạt / cài im lặng** (dành cho IT, không hiện cửa sổ nào):
-
-```
-CaiDat_TheoDoiMayTinh.exe /VERYSILENT /SERVER=http://192.168.1.10:8765 /TOKEN=ma-bi-mat-cua-ban
-```
-
-> **Cách cũ không cần Inno Setup:** `build.bat` vẫn chép kèm `install.bat` và `uninstall.bat` vào `dist/`. Chép cả thư mục `dist/` sang máy nhân viên rồi bấm đúp `install.bat` để cài, `uninstall.bat` để gỡ. Cách này cài cho *một tài khoản Windows* đang đăng nhập, không hiện trong danh sách Apps.
+**Gỡ cài đặt:** chạy `agent/uninstall.bat` (hoặc xoá thư mục `%LOCALAPPDATA%\NamVietTheoDoi` và xoá mục `NamVietTheoDoi` trong *Task Manager → Startup* / registry `HKCU\...\Run`).
 
 Khi mất mạng, dữ liệu được lưu tạm trên máy nhân viên và tự gửi lại khi có mạng.
+
+---
+
+### Cách khác (tuỳ chọn): bộ cài chuẩn hiện trong "Apps"
+
+Nếu muốn bộ cài hiện trong *Settings → Apps* để gỡ bằng nút Uninstall, dùng **Inno Setup**:
+
+1. Bấm `agent/build.bat` để tạo `dist/NamVietTheoDoi.exe`.
+2. Cài [Inno Setup 6](https://jrsoftware.org/isdl.php) (miễn phí), rồi bấm `agent/installer/build_installer.bat`.
+3. Ra `agent/installer/Output/CaiDat_TheoDoiMayTinh.exe`. Cài hàng loạt im lặng:
+   `CaiDat_TheoDoiMayTinh.exe /VERYSILENT /SERVER=http://192.168.1.10:8765 /TOKEN=ma-bi-mat`
 
 ## Trang quản lý
 
